@@ -10,6 +10,7 @@ Prefer a supported SDK for calling Foundry models from an application.
 | TypeScript / JavaScript | [`openai`](https://github.com/openai/openai-node) | `new OpenAI(...)` | `await client.chat.completions.create(...)` |
 | .NET | [`OpenAI`](https://github.com/openai/openai-dotnet) | `new OpenAIClient(...).GetChatClient(deployment)` | `await chatClient.CompleteChatAsync(...)` |
 | Java | [`com.openai:openai-java`](https://github.com/openai/openai-java) | `OpenAIOkHttpClient.builder()...build()` | `client.chat().completions().create(...)` |
+| Go | [`github.com/openai/openai-go/v4`](https://github.com/openai/openai-go) | `openai.NewClient(...)` | `client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{...})` |
 
 For Azure OpenAI v1, configure the base URL as
 `https://<resource>.openai.azure.com/openai/v1/` and use the Azure deployment
@@ -85,6 +86,64 @@ public class Example {
                 .flatMap(choice -> choice.message().content().stream())
                 .forEach(System.out::println);
     }
+}
+```
+
+### Go
+
+Go modules: `github.com/openai/openai-go/v4` v4.4.0 and Azure SDK modules
+`github.com/Azure/azure-sdk-for-go/sdk/azidentity` v1.15.0 and
+`github.com/Azure/azure-sdk-for-go/sdk/azcore` v1.24.1 (Go 1.26+).
+For this v1 endpoint, acquire an Entra token before each request and pass it
+with `option.WithAPIKey`, which sends it as a bearer token.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/url"
+	"os"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+)
+
+func main() {
+	endpoint, err := url.Parse(os.Getenv("AZURE_OPENAI_ENDPOINT"))
+	deployment := os.Getenv("AZURE_OPENAI_DEPLOYMENT")
+	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || deployment == "" {
+		log.Fatal("Set AZURE_OPENAI_ENDPOINT to the HTTPS v1 base URL and set AZURE_OPENAI_DEPLOYMENT")
+	}
+
+	credential, err := azidentity.NewManagedIdentityCredential(nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	client := openai.NewClient(option.WithBaseURL(endpoint.String()))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	token, err := credential.GetToken(ctx, policy.TokenRequestOptions{
+		Scopes: []string{"https://ai.azure.com/.default"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	completion, err := client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
+		Model:    deployment,
+		Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("Explain an API in one sentence.")},
+	}, option.WithAPIKey(token.Token))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(completion.Choices) > 0 {
+		fmt.Println(completion.Choices[0].Message.Content)
+	}
 }
 ```
 
