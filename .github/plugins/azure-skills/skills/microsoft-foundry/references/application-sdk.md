@@ -91,11 +91,9 @@ public class Example {
 
 ### Go
 
-Go modules: `github.com/openai/openai-go/v4` v4.4.0 and Azure SDK modules
-`github.com/Azure/azure-sdk-for-go/sdk/azidentity` v1.15.0 and
-`github.com/Azure/azure-sdk-for-go/sdk/azcore` v1.24.1 (Go 1.26+).
-For this v1 endpoint, acquire an Entra token before each request and pass it
-with `option.WithAPIKey`, which sends it as a bearer token.
+Tested with Go 1.26+, `openai-go/v4` v4.4.0, `azidentity` v1.15.0, and
+`azcore` v1.24.1. Pass a fresh Entra token per request; `WithAPIKey` sends it
+as a bearer token.
 
 ```go
 package main
@@ -104,9 +102,8 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
-	"time"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
@@ -115,27 +112,24 @@ import (
 )
 
 func main() {
-	endpoint, err := url.Parse(os.Getenv("AZURE_OPENAI_ENDPOINT"))
-	deployment := os.Getenv("AZURE_OPENAI_DEPLOYMENT")
-	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || deployment == "" {
-		log.Fatal("Set AZURE_OPENAI_ENDPOINT to the HTTPS v1 base URL and set AZURE_OPENAI_DEPLOYMENT")
+	endpoint := os.Getenv("AZURE_OPENAI_ENDPOINT")
+	if !strings.HasPrefix(endpoint, "https://") {
+		log.Fatal("AZURE_OPENAI_ENDPOINT must use HTTPS")
 	}
-
 	credential, err := azidentity.NewManagedIdentityCredential(nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	client := openai.NewClient(option.WithBaseURL(endpoint.String()))
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := context.Background()
 	token, err := credential.GetToken(ctx, policy.TokenRequestOptions{
 		Scopes: []string{"https://ai.azure.com/.default"},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
+	client := openai.NewClient(option.WithBaseURL(endpoint))
 	completion, err := client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
-		Model:    deployment,
+		Model:    os.Getenv("AZURE_OPENAI_DEPLOYMENT"),
 		Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("Explain an API in one sentence.")},
 	}, option.WithAPIKey(token.Token))
 	if err != nil {
